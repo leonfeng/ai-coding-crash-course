@@ -258,6 +258,8 @@ function handle(
       });
     };
 
+    const defaultPort = useHttps ? 443 : 80;
+    const hostHeader = port === defaultPort ? hostname : `${hostname}:${port}`;
     const requestOptions: http.RequestOptions = {
       hostname,
       port,
@@ -265,7 +267,7 @@ function handle(
       method: req.method,
       headers: {
         ...forwardHeaders(req.headers, body),
-        host: hostname,
+        host: hostHeader,
       },
     };
     const upstreamReq = useHttps
