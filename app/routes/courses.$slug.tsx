@@ -7,6 +7,11 @@ import {
   getCourseWithDetails,
   getLessonCountForCourse,
 } from "~/services/courseService";
+import {
+  createOrUpdateCourseReview,
+  getCourseRatingStats,
+  getCourseReview,
+} from "~/services/courseReviewService";
 import { isUserEnrolled } from "~/services/enrollmentService";
 import {
   calculateProgress,
@@ -37,7 +42,13 @@ import {
 } from "lucide-react";
 import { CourseImage } from "~/components/course-image";
 import { UserAvatar } from "~/components/user-avatar";
+import {
+  CourseRatingBadge,
+  CourseRatingInput,
+} from "~/components/course-rating";
 import { data, isRouteErrorResponse } from "react-router";
+import { z } from "zod";
+import { parseFormData } from "~/lib/validation";
 import { formatDuration, formatPrice } from "~/lib/utils";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { resolveCountry } from "~/lib/country.server";
@@ -102,6 +113,10 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     : courseWithDetails.price;
   const tierInfo = getCountryTierInfo(country);
 
+  const ratingStats = getCourseRatingStats(course.id);
+  const userReview = currentUserId
+    ? getCourseReview(course.id, currentUserId)
+    : null;
   return {
     course: courseWithDetails,
     salesCopyHtml,
@@ -113,7 +128,46 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     currentUserId,
     pppPrice,
     tierInfo,
+    ratingStats,
+    userReview,
   };
+}
+const ratingActionSchema = z.object({
+  intent: z.literal("submit-rating"),
+  rating: z.coerce.number().int().min(1).max(5),
+});
+
+export async function action({ params, request }: Route.ActionArgs) {
+  const slug = params.slug;
+  const course = getCourseBySlug(slug);
+  if (!course) throw data("Course not found.", { status: 404 });
+
+  const currentUserId = await getCurrentUserId(request);
+  if (!currentUserId) {
+    throw data("You must be logged in to leave a rating.", { status: 401 });
+  }
+
+  const formData = await request.formData();
+  const parsed = parseFormData(formData, ratingActionSchema);
+  if (!parsed.success) {
+    throw data("Invalid rating.", { status: 400 });
+  }
+
+  const { rating } = parsed.data;
+
+  try {
+    createOrUpdateCourseReview(currentUserId, course.id, rating);
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to save rating.";
+    let status = 400;
+    if (message.includes("enrolled") || message.includes("Instructors")) {
+      status = 403;
+    }
+    throw data(message, { status });
+  }
+
+  return { ok: true };
 }
 
 // No action — enrollment is handled via the purchase confirmation page
@@ -181,6 +235,8 @@ export default function CourseDetail({ loaderData }: Route.ComponentProps) {
     currentUserId,
     pppPrice,
     tierInfo,
+    ratingStats,
+    userReview,
   } = loaderData;
   const isInstructor = currentUserId === course.instructorId;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -301,6 +357,14 @@ export default function CourseDetail({ loaderData }: Route.ComponentProps) {
         <p className="mb-4 text-lg text-muted-foreground">
           {course.description}
         </p>
+        {ratingStats.count > 0 && (
+          <div className="mb-4 flex items-center gap-1 text-xs">
+            <CourseRatingBadge
+              average={ratingStats.average}
+              count={ratingStats.count}
+            />
+          </div>
+        )}
         <div className="flex items-center gap-4 text-sm text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <UserAvatar
@@ -413,6 +477,14 @@ export default function CourseDetail({ loaderData }: Route.ComponentProps) {
                       Buy More Seats
                     </Button>
                   </Link>
+                  <div className="mt-4 pt-4 border-t border-muted/30">
+                    <h3 className="mb-2 text-lg font-semibold">Your Rating</h3>
+                    <CourseRatingInput
+                      currentRating={userReview?.rating ?? null}
+                      average={ratingStats.average}
+                      count={ratingStats.count}
+                    />
+                  </div>
                 </>
               ) : (
                 enrollButton
