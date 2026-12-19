@@ -1420,6 +1420,59 @@ You've completed the Building REST APIs course. You now have the skills to build
 
   console.log("Created 7 course reviews.");
 
+  // ─── Lesson Comments ───
+  // Students and instructors leave comments on lessons they've viewed.
+  db.insert(schema.lessonComments)
+    .values([
+      {
+        lessonId: course1LessonIds[0], // "What is TypeScript?"
+        userId: students[0].id, // Emma
+        body:
+          "Great intro! The type annotations section finally clicked for me.",
+        createdAt: daysAgo(45),
+        updatedAt: daysAgo(45),
+      },
+      {
+        lessonId: course1LessonIds[0],
+        userId: instructor1.id, // Sarah Chen
+        body:
+          "Glad it helped, Emma! Feel free to drop questions below if anything is unclear.",
+        createdAt: daysAgo(44),
+        updatedAt: daysAgo(44),
+      },
+      {
+        lessonId: course1LessonIds[2], // "Your First TypeScript Program"
+        userId: students[1].id, // James
+        body: "Clear hello world example. Looking forward to the quiz.",
+        createdAt: daysAgo(40),
+        updatedAt: daysAgo(40),
+      },
+      {
+        lessonId: course2LessonIds[0], // "What is a REST API?"
+        userId: students[3].id, // Liam
+        body: "Good overview of the key REST principles.",
+        createdAt: daysAgo(20),
+        updatedAt: daysAgo(20),
+      },
+      {
+        lessonId: course2LessonIds[0],
+        userId: instructor2.id, // Marcus Johnson
+        body: "Exactly — stateless communication is the key idea here.",
+        createdAt: daysAgo(19),
+        updatedAt: daysAgo(19),
+      },
+      {
+        lessonId: course1LessonIds[7], // "Generics Basics"
+        userId: students[2].id, // Olivia
+        body:
+          "Generics took me a bit to wrap my head around, but this helped.",
+        createdAt: daysAgo(35),
+        updatedAt: daysAgo(35),
+      },
+    ])
+    .run();
+
+  console.log("Created 6 lesson comments.");
   // ─── Lesson Progress ───
 
   // Helper to mark lessons as complete
@@ -1752,6 +1805,7 @@ You've completed the Building REST APIs course. You now have the skills to build
   );
   console.log("  Quizzes: 3");
   console.log("  Enrollments: 7");
+  console.log("  Comments: 6");
   console.log("  Purchases: 6 (5 individual + 1 team)");
   console.log("  Teams: 1 (with 5 coupons)");
 }

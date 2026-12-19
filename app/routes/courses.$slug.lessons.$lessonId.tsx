@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useFetcher, useNavigate } from "react-router";
 import { toast } from "sonner";
 import type { Route } from "./+types/courses.$slug.lessons.$lessonId";
@@ -10,6 +10,12 @@ import { getLessonById } from "~/services/lessonService";
 import { getModuleById } from "~/services/moduleService";
 import { getCurrentUserId } from "~/lib/session";
 import { isUserEnrolled } from "~/services/enrollmentService";
+import {
+  getCommentsByLesson,
+  createComment,
+} from "~/services/commentService";
+import type { LessonCommentWithUser } from "~/services/commentService";
+import { getUserById } from "~/services/userService";
 import {
   getLessonProgress,
   getLessonProgressForCourse,
@@ -26,7 +32,7 @@ import {
   getBestAttempt,
 } from "~/services/quizService";
 import { computeResult } from "~/services/quizScoringService";
-import { LessonProgressStatus } from "~/db/schema";
+import { LessonProgressStatus, UserRole } from "~/db/schema";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import {
@@ -49,6 +55,7 @@ import {
 import { cn, formatDuration } from "~/lib/utils";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { YouTubePlayer } from "~/components/youtube-player";
+import { UserAvatar } from "~/components/user-avatar";
 import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
 import { resolveCountry } from "~/lib/country.server";
@@ -172,6 +179,13 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     }
   }
 
+  const currentUser = currentUserId ? getUserById(currentUserId) : null;
+  const isInstructor =
+    currentUserId && courseWithDetails.instructorId === currentUserId;
+  const canComment =
+    currentUserId &&
+    (enrolled || isInstructor || currentUser?.role === UserRole.Admin);
+  const comments = getCommentsByLesson(lessonId);
   // PPP Access Guard
   let pppBlocked = false;
   let pppBlockedCountry: string | null = null;
@@ -281,6 +295,8 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     pppBlocked,
     pppBlockedCountry,
     pppPurchaseCountry,
+    comments,
+    canComment,
   };
 }
 
@@ -329,6 +345,38 @@ export async function action({ params, request }: Route.ActionArgs) {
     }
 
     return { quizResult: result };
+  }
+
+  if (intent === "add-comment") {
+    const lessonId = Number(formData.get("lessonId"));
+    if (isNaN(lessonId)) {
+      throw data("Invalid lesson ID", { status: 400 });
+    }
+
+    const body = String(formData.get("body") ?? "");
+    if (!body.trim()) {
+      throw data("Comment body is required", { status: 400 });
+    }
+    if (body.length > 1000) {
+      throw data("Comment must be 1000 characters or fewer", { status: 400 });
+    }
+
+    const enrolled = isUserEnrolled(currentUserId, course.id);
+    const user = getUserById(currentUserId);
+    const isInstructor = course.instructorId === currentUserId;
+    const isAdmin = user?.role === UserRole.Admin;
+    if (!enrolled && !isInstructor && !isAdmin) {
+      throw data(
+        "You must be enrolled in this course (or be the instructor) to comment.",
+        { status: 403 }
+      );
+    }
+
+    const comment = createComment(lessonId, currentUserId, body.trim());
+    if (!comment) {
+      throw data("Failed to create comment", { status: 500 });
+    }
+    return { comment };
   }
 
   throw data("Invalid action", { status: 400 });
@@ -382,6 +430,8 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
     pppBlocked,
     pppBlockedCountry,
     pppPurchaseCountry,
+    comments,
+    canComment,
   } = loaderData;
   const [autoplay, toggleAutoplay] = useAutoplay();
   const fetcher = useFetcher({ key: `mark-complete-${lesson.id}` });
@@ -543,6 +593,15 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
               quizResult={quizResult}
               quizFetcher={quizFetcher}
               isSubmitting={isSubmittingQuiz}
+            />
+          )}
+          {/* Lesson Comments */}
+          {canComment && (
+            <CommentsSection
+              lesson={lesson}
+              comments={comments}
+              canComment={canComment}
+              currentUserId={currentUserId}
             />
           )}
 
@@ -1014,6 +1073,106 @@ function QuizSection({
   );
 }
 
+function CommentsSection({
+  lesson,
+  comments,
+  canComment,
+  currentUserId,
+}: {
+  lesson: { id: number; title: string };
+  comments: LessonCommentWithUser[];
+  canComment: boolean;
+  currentUserId: number | null;
+}) {
+  const [body, setBody] = useState("");
+  const [commentsState, setCommentsState] = useState(comments);
+  const commentFetcher = useFetcher<{ comment: LessonCommentWithUser }>();
+  const submittedCommentId = useRef<number | null>(null);
+  const errored = useRef<boolean>(false);
+
+  const isSubmitting = commentFetcher.state !== "idle";
+
+  useEffect(() => {
+    const data = commentFetcher.data;
+    if (
+      data &&
+      typeof data === "object" &&
+      "comment" in data &&
+      !submittedCommentId.current
+    ) {
+      submittedCommentId.current = data.comment.id;
+      setCommentsState((prev) => [...prev, data.comment]);
+      setBody("");
+    }
+    if (typeof data === "string" && !errored.current) {
+      errored.current = true;
+      toast.error(data);
+    }
+  }, [commentFetcher.data]);
+
+  if (!canComment || !currentUserId) return null;
+
+  return (
+    <Card className="mb-8">
+      <CardContent className="p-6">
+        <div className="mb-4 flex items-center gap-2">
+          <Circle className="size-4 text-muted-foreground" />
+          <h2 className="text-xl font-semibold">Comments</h2>
+        </div>
+
+        {commentsState.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No comments yet. Be the first to post!
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {commentsState.map((comment) => (
+              <div key={comment.id} className="flex gap-3">
+                <UserAvatar
+                  name={comment.userName}
+                  avatarUrl={comment.userAvatarUrl}
+                  className="shrink-0"
+                />
+                <div className="flex-1">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-medium text-sm">
+                      {comment.userName}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(comment.createdAt).toLocaleDateString(
+                        undefined,
+                        { month: "short", day: "numeric" }
+                      )}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm">{comment.body}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-6 border-t pt-4">
+          <commentFetcher.Form method="post">
+            <input type="hidden" name="intent" value="add-comment" />
+            <input type="hidden" name="lessonId" value={lesson.id} />
+            <textarea
+              name="body"
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder="Write a comment..."
+              className="mb-2 block w-full"
+              rows={3}
+            />
+            <Button type="submit" disabled={isSubmitting || !body.trim()}>
+              {isSubmitting ? "Posting..." : "Post Comment"}
+            </Button>
+          </commentFetcher.Form>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   let title = "Something went wrong";
   let message = "An unexpected error occurred while loading this lesson.";
