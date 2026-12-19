@@ -18,6 +18,7 @@ export type LessonCommentWithUser = {
   lessonId: number;
   userId: number;
   body: string;
+  parentId: number | null;
   createdAt: string;
   updatedAt: string;
   userName: string;
@@ -31,6 +32,7 @@ export function getCommentsByLesson(lessonId: number): LessonCommentWithUser[] {
       lessonId: lessonComments.lessonId,
       userId: lessonComments.userId,
       body: lessonComments.body,
+      parentId: lessonComments.parentId,
       createdAt: lessonComments.createdAt,
       updatedAt: lessonComments.updatedAt,
       userName: users.name,
@@ -46,11 +48,12 @@ export function getCommentsByLesson(lessonId: number): LessonCommentWithUser[] {
 export function createComment(
   lessonId: number,
   userId: number,
-  body: string
+  body: string,
+  parentId: number | null = null
 ): LessonCommentWithUser | null {
   const inserted = db
     .insert(lessonComments)
-    .values({ lessonId, userId, body })
+    .values({ lessonId, userId, body, parentId })
     .returning()
     .get();
 

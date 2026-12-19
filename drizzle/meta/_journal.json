@@ -43,6 +43,13 @@
       "when": 1797669960113,
       "tag": "0005_mean_bloodstorm",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797680690363,
+      "tag": "0006_kind_christian_walker",
+      "breakpoints": true
     }
   ]
 }

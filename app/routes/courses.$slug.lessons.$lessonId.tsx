@@ -58,6 +58,7 @@ import {
   Edit,
   Trash2,
   Save,
+  Reply,
   X,
 } from "lucide-react";
 import { cn, formatDuration } from "~/lib/utils";
@@ -441,6 +442,43 @@ export async function action({ params, request }: Route.ActionArgs) {
     }
 
     return { deletedCommentId: deleted.id };
+  }
+
+  if (intent === "reply-comment") {
+    const commentId = Number(formData.get("commentId"));
+    if (isNaN(commentId)) {
+      throw data("Invalid comment ID", { status: 400 });
+    }
+
+    const body = String(formData.get("body") ?? "");
+    if (!body.trim()) {
+      throw data("Comment body is required", { status: 400 });
+    }
+    if (body.length > 1000) {
+      throw data("Comment must be 1000 characters or fewer", { status: 400 });
+    }
+
+    const enrolled = isUserEnrolled(currentUserId, course.id);
+    const isInstructor = course.instructorId === currentUserId;
+    const user = getUserById(currentUserId);
+    const isAdmin = user?.role === UserRole.Admin;
+    if (!enrolled && !isInstructor && !isAdmin) {
+      throw data("You do not have permission to reply to this comment.", {
+        status: 403,
+      });
+    }
+
+    const comment = createComment(
+      lessonId,
+      currentUserId,
+      body.trim(),
+      commentId
+    );
+    if (!comment) {
+      throw data("Failed to reply to comment.", { status: 500 });
+    }
+
+    return { comment };
   }
 
   throw data("Invalid action", { status: 400 });
@@ -1156,15 +1194,16 @@ function CommentsSection({
   currentUserId: number | null;
 }) {
   const [body, setBody] = useState("");
+  const [replyBody, setReplyBody] = useState("");
   const [commentsState, setCommentsState] = useState(comments);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editBody, setEditBody] = useState("");
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [replyingToId, setReplyingToId] = useState<number | null>(null);
   const commentFetcher = useFetcher<{
     comment?: LessonCommentWithUser;
     deletedCommentId?: number;
   }>();
-  const submittedCommentId = useRef<number | null>(null);
   const errored = useRef<boolean>(false);
 
   const isSubmitting = commentFetcher.state !== "idle";
@@ -1190,17 +1229,21 @@ function CommentsSection({
       return;
     }
     // Handle a newly created comment
+    // Handle a newly created comment or reply
     if (
       typeof data === "object" &&
       "comment" in data &&
       data.comment &&
-      !submittedCommentId.current &&
       !commentsState.some((c) => c.id === data.comment!.id)
     ) {
-      submittedCommentId.current = data.comment.id;
       const newComment = data.comment as LessonCommentWithUser;
       setCommentsState((prev) => [...prev, newComment]);
-      setBody("");
+      if (newComment.parentId) {
+        setReplyBody("");
+        setReplyingToId(null);
+      } else {
+        setBody("");
+      }
       return;
     }
 
@@ -1245,84 +1288,128 @@ function CommentsSection({
           </p>
         ) : (
           <div className="space-y-4">
-            {commentsState.map((comment) => {
-              const isEditing = editingId === comment.id;
-              const isDeleting = deletingId === comment.id;
-              const owner = comment.userId === currentUserId;
-              const showEdit = canEdit(comment);
-              const showDelete = canDelete(comment);
+            {commentsState
+              .filter((comment) => !comment.parentId)
+              .map((comment) => {
+                const isEditing = editingId === comment.id;
+                const isDeleting = deletingId === comment.id;
+                const isReplying = replyingToId === comment.id;
+                const owner = comment.userId === currentUserId;
+                const showEdit = canEdit(comment);
+                const showDelete = canDelete(comment);
+                const showReply = canComment && !isEditing && !isReplying;
 
-              return (
-                <div key={comment.id} className="flex gap-3 group">
-                  <UserAvatar
-                    name={comment.userName}
-                    avatarUrl={comment.userAvatarUrl}
-                    className="shrink-0"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-medium text-sm">
-                        {comment.userName}
-                        {owner && (
-                          <span className="text-xs text-muted-foreground">
-                            (you)
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {new Date(comment.createdAt).toLocaleDateString(
-                          undefined,
-                          { month: "short", day: "numeric" }
-                        )}
-                      </span>
-                    </div>
-                    {isEditing ? (
-                      <div className="mt-2">
-                        <textarea
-                          value={editBody}
-                          onChange={(e) => setEditBody(e.target.value)}
-                          placeholder="Write a comment..."
-                          className="mb-2 block w-full"
-                          rows={3}
-                          autoFocus
-                        />
-                        <div className="flex gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => {
-                              setEditBody(comment.body);
-                              setEditingId(null);
-                            }}
-                            disabled={isSubmitting}
-                          >
-                            <X className="mr-2 size-4" /> Cancel
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => {
-                              commentFetcher.submit(
-                                {
-                                  intent: "edit-comment",
-                                  commentId: comment.id,
-                                  body: editBody,
-                                },
-                                { method: "post" }
-                              );
-                            }}
-                            disabled={isSubmitting || !editBody.trim()}
-                          >
-                            <Save className="mr-2 size-4" /> Save
-                          </Button>
-                        </div>
+                return (
+                  <div key={comment.id} className="flex gap-3 group">
+                    <UserAvatar
+                      name={comment.userName}
+                      avatarUrl={comment.userAvatarUrl}
+                      className="shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-medium text-sm">
+                          {comment.userName}
+                          {owner && (
+                            <span className="text-xs text-muted-foreground">
+                              (you)
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(comment.createdAt).toLocaleDateString(
+                            undefined,
+                            { month: "short", day: "numeric" }
+                          )}
+                        </span>
                       </div>
-                    ) : (
-                      <p className="mt-1 text-sm">{comment.body}</p>
-                    )}
-                    {showEdit || showDelete ? (
+                      {isEditing ? (
+                        <div className="mt-2">
+                          <textarea
+                            value={editBody}
+                            onChange={(e) => setEditBody(e.target.value)}
+                            placeholder="Write a comment..."
+                            className="mb-2 block w-full"
+                            rows={3}
+                            autoFocus
+                          />
+                          <div className="flex gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => {
+                                setEditBody(comment.body);
+                                setEditingId(null);
+                              }}
+                              disabled={isSubmitting}
+                            >
+                              <X className="mr-2 size-4" /> Cancel
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => {
+                                commentFetcher.submit(
+                                  {
+                                    intent: "edit-comment",
+                                    commentId: comment.id,
+                                    body: editBody,
+                                  },
+                                  { method: "post" }
+                                );
+                              }}
+                              disabled={isSubmitting || !editBody.trim()}
+                            >
+                              <Save className="mr-2 size-4" /> Save
+                            </Button>
+                          </div>
+                        </div>
+                      ) : isReplying ? (
+                        <div className="mt-2">
+                          <textarea
+                            value={replyBody}
+                            onChange={(e) => setReplyBody(e.target.value)}
+                            placeholder="Write a reply..."
+                            className="mb-2 block w-full"
+                            rows={2}
+                            autoFocus
+                          />
+                          <div className="flex gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => {
+                                setReplyingToId(null);
+                                setReplyBody("");
+                              }}
+                              disabled={isSubmitting}
+                            >
+                              <X className="mr-2 size-4" /> Cancel
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => {
+                                commentFetcher.submit(
+                                  {
+                                    intent: "reply-comment",
+                                    commentId: comment.id,
+                                    body: replyBody,
+                                  },
+                                  { method: "post" }
+                                );
+                              }}
+                              disabled={isSubmitting || !replyBody.trim()}
+                            >
+                              <Reply className="mr-2 size-4" /> Post Reply
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-sm">{comment.body}</p>
+                      )}
                       <div className="mt-2 flex items-center gap-2 text-xs">
-                        {showEdit && !isEditing && (
+                        {showEdit && !isReplying && (
                           <Button
                             type="button"
                             size="sm"
@@ -1331,12 +1418,12 @@ function CommentsSection({
                               setEditBody(comment.body);
                               setEditingId(comment.id);
                             }}
-                            disabled={isSubmitting || isDeleting}
+                            disabled={isSubmitting || isEditing}
                           >
                             <Edit className="mr-1.5 size-4" /> Edit
                           </Button>
                         )}
-                        {showDelete && (
+                        {showDelete && !isReplying && (
                           <Button
                             type="button"
                             size="sm"
@@ -1357,17 +1444,67 @@ function CommentsSection({
                                 );
                               }
                             }}
-                            disabled={isSubmitting || isEditing}
+                            disabled={isSubmitting || isEditing || isDeleting}
                           >
                             <Trash2 className="mr-1.5 size-4" /> Delete
                           </Button>
                         )}
+                        {showReply && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setReplyingToId(comment.id)}
+                            disabled={isSubmitting || isEditing}
+                          >
+                            <Reply className="mr-1.5 size-4" /> Reply
+                          </Button>
+                        )}
                       </div>
-                    ) : null}
+                      {commentsState
+                        .filter((reply) => reply.parentId === comment.id)
+                        .map((reply) => {
+                          const replyOwner = reply.userId === currentUserId;
+                          return (
+                            <div
+                              key={reply.id}
+                              className="ml-6 border-l border-muted-foreground pl-4 my-2"
+                            >
+                              <div className="flex gap-2">
+                                <UserAvatar
+                                  name={reply.userName}
+                                  avatarUrl={reply.userAvatarUrl}
+                                  className="size-6 shrink-0"
+                                />
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-baseline gap-2">
+                                    <span className="font-medium text-sm">
+                                      {reply.userName}
+                                      {replyOwner && (
+                                        <span className="text-xs text-muted-foreground">
+                                          (you)
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className="text-xs text-muted-foreground">
+                                      {new Date(
+                                        reply.createdAt
+                                      ).toLocaleDateString(undefined, {
+                                        month: "short",
+                                        day: "numeric",
+                                      })}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-sm">{reply.body}</p>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
         )}
 

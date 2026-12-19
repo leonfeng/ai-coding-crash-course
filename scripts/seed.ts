@@ -58,6 +58,7 @@ async function seed() {
     DROP TABLE IF EXISTS purchases;
     DROP TABLE IF EXISTS course_reviews;
     DROP TABLE IF EXISTS enrollments;
+    DROP TABLE IF EXISTS lesson_comments;
     DROP TABLE IF EXISTS lessons;
     DROP TABLE IF EXISTS modules;
     DROP TABLE IF EXISTS courses;
@@ -1422,21 +1423,25 @@ You've completed the Building REST APIs course. You now have the skills to build
 
   // ─── Lesson Comments ───
   // Students and instructors leave comments on lessons they've viewed.
+  const [emmaComment] = db
+    .insert(schema.lessonComments)
+    .values({
+      lessonId: course1LessonIds[0], // "What is TypeScript?"
+      userId: students[0].id, // Emma
+      body: "Great intro! The type annotations section finally clicked for me.",
+      createdAt: daysAgo(45),
+      updatedAt: daysAgo(45),
+    })
+    .returning()
+    .all();
+
   db.insert(schema.lessonComments)
     .values([
       {
-        lessonId: course1LessonIds[0], // "What is TypeScript?"
-        userId: students[0].id, // Emma
-        body:
-          "Great intro! The type annotations section finally clicked for me.",
-        createdAt: daysAgo(45),
-        updatedAt: daysAgo(45),
-      },
-      {
         lessonId: course1LessonIds[0],
         userId: instructor1.id, // Sarah Chen
-        body:
-          "Glad it helped, Emma! Feel free to drop questions below if anything is unclear.",
+        parentId: emmaComment.id, // reply to Emma
+        body: "Glad it helped, Emma! Feel free to drop questions below if anything is unclear.",
         createdAt: daysAgo(44),
         updatedAt: daysAgo(44),
       },
@@ -1464,8 +1469,7 @@ You've completed the Building REST APIs course. You now have the skills to build
       {
         lessonId: course1LessonIds[7], // "Generics Basics"
         userId: students[2].id, // Olivia
-        body:
-          "Generics took me a bit to wrap my head around, but this helped.",
+        body: "Generics took me a bit to wrap my head around, but this helped.",
         createdAt: daysAgo(35),
         updatedAt: daysAgo(35),
       },
