@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useFetcher, useNavigate } from "react-router";
+import { eq } from "drizzle-orm";
 import { toast } from "sonner";
 import type { Route } from "./+types/courses.$slug.lessons.$lessonId";
 import {
@@ -13,6 +14,8 @@ import { isUserEnrolled } from "~/services/enrollmentService";
 import {
   getCommentsByLesson,
   createComment,
+  editComment,
+  deleteComment,
 } from "~/services/commentService";
 import type { LessonCommentWithUser } from "~/services/commentService";
 import { getUserById } from "~/services/userService";
@@ -32,7 +35,8 @@ import {
   getBestAttempt,
 } from "~/services/quizService";
 import { computeResult } from "~/services/quizScoringService";
-import { LessonProgressStatus, UserRole } from "~/db/schema";
+import { db } from "~/db";
+import { LessonProgressStatus, UserRole, lessonComments } from "~/db/schema";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import {
@@ -51,6 +55,10 @@ import {
   XCircle,
   Trophy,
   RotateCcw,
+  Edit,
+  Trash2,
+  Save,
+  X,
 } from "lucide-react";
 import { cn, formatDuration } from "~/lib/utils";
 import { renderMarkdown } from "~/lib/markdown.server";
@@ -180,11 +188,13 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   }
 
   const currentUser = currentUserId ? getUserById(currentUserId) : null;
-  const isInstructor =
-    currentUserId && courseWithDetails.instructorId === currentUserId;
-  const canComment =
+  const isInstructor: boolean =
+    currentUserId !== null && courseWithDetails.instructorId === currentUserId;
+  const isAdmin = currentUser?.role === UserRole.Admin;
+  const canComment = Boolean(
     currentUserId &&
-    (enrolled || isInstructor || currentUser?.role === UserRole.Admin);
+    (enrolled || isInstructor || currentUser?.role === UserRole.Admin)
+  );
   const comments = getCommentsByLesson(lessonId);
   // PPP Access Guard
   let pppBlocked = false;
@@ -267,6 +277,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
       id: courseWithDetails.id,
       title: courseWithDetails.title,
       slug: courseWithDetails.slug,
+      instructorId: courseWithDetails.instructorId,
     },
     curriculum: courseWithDetails.modules.map((m) => ({
       id: m.id,
@@ -297,6 +308,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     pppPurchaseCountry,
     comments,
     canComment,
+    isAdmin,
   };
 }
 
@@ -379,6 +391,58 @@ export async function action({ params, request }: Route.ActionArgs) {
     return { comment };
   }
 
+  if (intent === "edit-comment") {
+    const commentId = Number(formData.get("commentId"));
+    if (isNaN(commentId)) {
+      throw data("Invalid comment ID", { status: 400 });
+    }
+
+    const body = String(formData.get("body") ?? "");
+    if (!body.trim()) {
+      throw data("Comment body is required", { status: 400 });
+    }
+    if (body.length > 1000) {
+      throw data("Comment must be 1000 characters or fewer", { status: 400 });
+    }
+
+    const comment = editComment(commentId, currentUserId, body.trim());
+    if (!comment) {
+      throw data(
+        "You can only edit your own comments, or you do not have permission.",
+        { status: 403 }
+      );
+    }
+
+    return { comment };
+  }
+
+  if (intent === "delete-comment") {
+    const commentId = Number(formData.get("commentId"));
+    if (isNaN(commentId)) {
+      throw data("Invalid comment ID", { status: 400 });
+    }
+
+    // Check if the comment exists (for a proper 404 vs 403 distinction).
+    const existing = db
+      .select({ id: lessonComments.id })
+      .from(lessonComments)
+      .where(eq(lessonComments.id, commentId))
+      .get();
+
+    if (!existing) {
+      throw data("Comment not found", { status: 404 });
+    }
+
+    const deleted = deleteComment(commentId, currentUserId);
+    if (!deleted) {
+      throw data("You do not have permission to delete this comment.", {
+        status: 403,
+      });
+    }
+
+    return { deletedCommentId: deleted.id };
+  }
+
   throw data("Invalid action", { status: 400 });
 }
 
@@ -432,7 +496,10 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
     pppPurchaseCountry,
     comments,
     canComment,
+    isAdmin,
   } = loaderData;
+  const isInstructor =
+    currentUserId !== null && course.instructorId === currentUserId;
   const [autoplay, toggleAutoplay] = useAutoplay();
   const fetcher = useFetcher({ key: `mark-complete-${lesson.id}` });
   const quizFetcher = useFetcher({ key: `quiz-${lesson.id}` });
@@ -596,14 +663,14 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
             />
           )}
           {/* Lesson Comments */}
-          {canComment && (
-            <CommentsSection
-              lesson={lesson}
-              comments={comments}
-              canComment={canComment}
-              currentUserId={currentUserId}
-            />
-          )}
+          <CommentsSection
+            lesson={lesson}
+            comments={comments}
+            canComment={canComment}
+            isAdmin={isAdmin}
+            isInstructor={isInstructor}
+            currentUserId={currentUserId}
+          />
 
           {/* Mark Complete / Up Next */}
           {enrolled && currentUserId && (
@@ -1077,16 +1144,26 @@ function CommentsSection({
   lesson,
   comments,
   canComment,
+  isAdmin,
+  isInstructor,
   currentUserId,
 }: {
   lesson: { id: number; title: string };
   comments: LessonCommentWithUser[];
   canComment: boolean;
+  isAdmin: boolean;
+  isInstructor: boolean;
   currentUserId: number | null;
 }) {
   const [body, setBody] = useState("");
   const [commentsState, setCommentsState] = useState(comments);
-  const commentFetcher = useFetcher<{ comment: LessonCommentWithUser }>();
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editBody, setEditBody] = useState("");
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const commentFetcher = useFetcher<{
+    comment?: LessonCommentWithUser;
+    deletedCommentId?: number;
+  }>();
   const submittedCommentId = useRef<number | null>(null);
   const errored = useRef<boolean>(false);
 
@@ -1094,23 +1171,65 @@ function CommentsSection({
 
   useEffect(() => {
     const data = commentFetcher.data;
+    if (!data) return;
+
+    // Handle an edited comment
     if (
-      data &&
       typeof data === "object" &&
       "comment" in data &&
-      !submittedCommentId.current
+      data.comment &&
+      editingId !== null &&
+      data.comment.id === editingId
+    ) {
+      const updatedComment = data.comment as LessonCommentWithUser;
+      setCommentsState((prev) =>
+        prev.map((c) => (c.id === editingId ? updatedComment : c))
+      );
+      setEditingId(null);
+      setEditBody("");
+      return;
+    }
+    // Handle a newly created comment
+    if (
+      typeof data === "object" &&
+      "comment" in data &&
+      data.comment &&
+      !submittedCommentId.current &&
+      !commentsState.some((c) => c.id === data.comment!.id)
     ) {
       submittedCommentId.current = data.comment.id;
-      setCommentsState((prev) => [...prev, data.comment]);
+      const newComment = data.comment as LessonCommentWithUser;
+      setCommentsState((prev) => [...prev, newComment]);
       setBody("");
+      return;
     }
+
+    // Handle a deleted comment
+    if (
+      typeof data === "object" &&
+      "deletedCommentId" in data &&
+      data.deletedCommentId !== undefined
+    ) {
+      setCommentsState((prev) =>
+        prev.filter((c) => c.id !== data.deletedCommentId)
+      );
+      setDeletingId(null);
+      return;
+    }
+
     if (typeof data === "string" && !errored.current) {
       errored.current = true;
       toast.error(data);
     }
-  }, [commentFetcher.data]);
+  }, [commentFetcher.data, editingId]);
 
-  if (!canComment || !currentUserId) return null;
+  if (!currentUserId) return null;
+
+  const canDelete = (comment: LessonCommentWithUser) =>
+    comment.userId === currentUserId || isAdmin || isInstructor;
+
+  const canEdit = (comment: LessonCommentWithUser) =>
+    comment.userId === currentUserId || isAdmin;
 
   return (
     <Card className="mb-8">
@@ -1126,49 +1245,151 @@ function CommentsSection({
           </p>
         ) : (
           <div className="space-y-4">
-            {commentsState.map((comment) => (
-              <div key={comment.id} className="flex gap-3">
-                <UserAvatar
-                  name={comment.userName}
-                  avatarUrl={comment.userAvatarUrl}
-                  className="shrink-0"
-                />
-                <div className="flex-1">
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-medium text-sm">
-                      {comment.userName}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {new Date(comment.createdAt).toLocaleDateString(
-                        undefined,
-                        { month: "short", day: "numeric" }
-                      )}
-                    </span>
+            {commentsState.map((comment) => {
+              const isEditing = editingId === comment.id;
+              const isDeleting = deletingId === comment.id;
+              const owner = comment.userId === currentUserId;
+              const showEdit = canEdit(comment);
+              const showDelete = canDelete(comment);
+
+              return (
+                <div key={comment.id} className="flex gap-3 group">
+                  <UserAvatar
+                    name={comment.userName}
+                    avatarUrl={comment.userAvatarUrl}
+                    className="shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-medium text-sm">
+                        {comment.userName}
+                        {owner && (
+                          <span className="text-xs text-muted-foreground">
+                            (you)
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(comment.createdAt).toLocaleDateString(
+                          undefined,
+                          { month: "short", day: "numeric" }
+                        )}
+                      </span>
+                    </div>
+                    {isEditing ? (
+                      <div className="mt-2">
+                        <textarea
+                          value={editBody}
+                          onChange={(e) => setEditBody(e.target.value)}
+                          placeholder="Write a comment..."
+                          className="mb-2 block w-full"
+                          rows={3}
+                          autoFocus
+                        />
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              setEditBody(comment.body);
+                              setEditingId(null);
+                            }}
+                            disabled={isSubmitting}
+                          >
+                            <X className="mr-2 size-4" /> Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              commentFetcher.submit(
+                                {
+                                  intent: "edit-comment",
+                                  commentId: comment.id,
+                                  body: editBody,
+                                },
+                                { method: "post" }
+                              );
+                            }}
+                            disabled={isSubmitting || !editBody.trim()}
+                          >
+                            <Save className="mr-2 size-4" /> Save
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-sm">{comment.body}</p>
+                    )}
+                    {showEdit || showDelete ? (
+                      <div className="mt-2 flex items-center gap-2 text-xs">
+                        {showEdit && !isEditing && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditBody(comment.body);
+                              setEditingId(comment.id);
+                            }}
+                            disabled={isSubmitting || isDeleting}
+                          >
+                            <Edit className="mr-1.5 size-4" /> Edit
+                          </Button>
+                        )}
+                        {showDelete && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  "Delete this comment? This cannot be undone."
+                                )
+                              ) {
+                                setDeletingId(comment.id);
+                                commentFetcher.submit(
+                                  {
+                                    intent: "delete-comment",
+                                    commentId: comment.id,
+                                  },
+                                  { method: "post" }
+                                );
+                              }
+                            }}
+                            disabled={isSubmitting || isEditing}
+                          >
+                            <Trash2 className="mr-1.5 size-4" /> Delete
+                          </Button>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
-                  <p className="mt-1 text-sm">{comment.body}</p>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
-        <div className="mt-6 border-t pt-4">
-          <commentFetcher.Form method="post">
-            <input type="hidden" name="intent" value="add-comment" />
-            <input type="hidden" name="lessonId" value={lesson.id} />
-            <textarea
-              name="body"
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Write a comment..."
-              className="mb-2 block w-full"
-              rows={3}
-            />
-            <Button type="submit" disabled={isSubmitting || !body.trim()}>
-              {isSubmitting ? "Posting..." : "Post Comment"}
-            </Button>
-          </commentFetcher.Form>
-        </div>
+        {canComment && (
+          <div className="mt-6 border-t pt-4">
+            <commentFetcher.Form method="post">
+              <input type="hidden" name="intent" value="add-comment" />
+              <input type="hidden" name="lessonId" value={lesson.id} />
+              <textarea
+                name="body"
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Write a comment..."
+                className="mb-2 block w-full"
+                rows={3}
+              />
+              <Button type="submit" disabled={isSubmitting || !body.trim()}>
+                {isSubmitting ? "Posting..." : "Post Comment"}
+              </Button>
+            </commentFetcher.Form>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
