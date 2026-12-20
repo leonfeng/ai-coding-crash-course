@@ -38,6 +38,7 @@ describe("commentService", () => {
       .insert(users)
       .values({
         name: "Admin",
+        username: "admin",
         email: "admin@example.com",
         role: UserRole.Admin,
       })
@@ -189,6 +190,7 @@ describe("commentService", () => {
         .insert(users)
         .values({
           name: "Other Student",
+          username: "other.student",
           email: "other@example.com",
           role: UserRole.Student,
         })

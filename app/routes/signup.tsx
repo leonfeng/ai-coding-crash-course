@@ -55,6 +55,7 @@ export async function action({ request, url }: Route.ActionArgs) {
   }
 
   const { name, email } = parsed.data;
+  const username = email.split("@")[0];
 
   const redirectTo = url.searchParams.get("redirectTo");
   const destination = redirectTo && redirectTo.startsWith("/") ? redirectTo : "/courses";
@@ -69,7 +70,7 @@ export async function action({ request, url }: Route.ActionArgs) {
   }
 
   // Create new user as student
-  const newUser = createUser(name, email, UserRole.Student, null);
+  const newUser = createUser(name, email, UserRole.Student, null, username);
   const cookie = await setCurrentUserId(request, newUser.id);
   throw redirect(destination, {
     headers: { "Set-Cookie": cookie },

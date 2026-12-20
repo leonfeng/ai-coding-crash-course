@@ -79,6 +79,7 @@ async function seed() {
     .insert(schema.users)
     .values({
       name: "Alex Rivera",
+      username: "alex.rivera",
       email: "alex.rivera@ralph.dev",
       role: UserRole.Admin,
       avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=alex",
@@ -91,6 +92,7 @@ async function seed() {
     .insert(schema.users)
     .values({
       name: "Sarah Chen",
+      username: "sarah.chen",
       email: "sarah.chen@ralph.dev",
       role: UserRole.Instructor,
       avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=sarah",
@@ -104,6 +106,7 @@ async function seed() {
     .insert(schema.users)
     .values({
       name: "Marcus Johnson",
+      username: "marcus.johnson",
       email: "marcus.johnson@ralph.dev",
       role: UserRole.Instructor,
       avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=marcus",
@@ -118,6 +121,7 @@ async function seed() {
     .values([
       {
         name: "Emma Wilson",
+        username: "emma.wilson",
         email: "emma.wilson@student.dev",
         role: UserRole.Student,
         avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=emma",
@@ -125,6 +129,7 @@ async function seed() {
       },
       {
         name: "James Park",
+        username: "james.park",
         email: "james.park@student.dev",
         role: UserRole.Student,
         avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=james",
@@ -132,6 +137,7 @@ async function seed() {
       },
       {
         name: "Olivia Martinez",
+        username: "olivia.martinez",
         email: "olivia.martinez@student.dev",
         role: UserRole.Student,
         avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=olivia",
@@ -139,6 +145,7 @@ async function seed() {
       },
       {
         name: "Liam Thompson",
+        username: "liam.thompson",
         email: "liam.thompson@student.dev",
         role: UserRole.Student,
         avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=liam",
@@ -146,6 +153,7 @@ async function seed() {
       },
       {
         name: "Sophia Davis",
+        username: "sophia.davis",
         email: "sophia.davis@student.dev",
         role: UserRole.Student,
         avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=sophia",
@@ -159,6 +167,7 @@ async function seed() {
     .insert(schema.users)
     .values({
       name: "Bossy McBossface",
+      username: "bossy.mcbossface",
       email: "bossy.mcbossface@student.dev",
       role: UserRole.Student,
       avatarUrl: "https://api.dicebear.com/9.x/avataaars/svg?seed=bossy",

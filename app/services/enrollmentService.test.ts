@@ -180,6 +180,7 @@ describe("enrollmentService", () => {
         .insert(schema.users)
         .values({
           name: "Student Two",
+          username: "student.two",
           email: "student2@example.com",
           role: schema.UserRole.Student,
         })

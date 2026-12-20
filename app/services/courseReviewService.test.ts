@@ -121,6 +121,7 @@ describe("courseReviewService", () => {
         .insert(schema.users)
         .values({
           name: "Other Student",
+          username: "other.student",
           email: "other@example.com",
           role: schema.UserRole.Student,
         })

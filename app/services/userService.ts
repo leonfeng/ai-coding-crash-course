@@ -26,11 +26,12 @@ export function createUser(
   name: string,
   email: string,
   role: UserRole,
-  avatarUrl: string | null
+  avatarUrl: string | null,
+  username: string
 ) {
   return db
     .insert(users)
-    .values({ name, email, role, avatarUrl })
+    .values({ name, email, role, avatarUrl, username })
     .returning()
     .get();
 }

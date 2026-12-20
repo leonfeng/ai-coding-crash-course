@@ -1,5 +1,3 @@
-The database contains no important data and can be deleted when debugging.
+# Project
 
-After any `npm run reset` that touches `schema.ts`, always run `npm run db:migrate`.
-
-Make sure to update the seed script after schema changes are finalized.
+Database schema changes are covered in `docs/database-migrations.md` (steps, seed-failure recovery, and `npm run db:migrate`).

@@ -37,6 +37,7 @@ export function seedBaseData(testDb: ReturnType<typeof createTestDb>) {
     .insert(schema.users)
     .values({
       name: "Test User",
+      username: "test.user",
       email: "test@example.com",
       role: schema.UserRole.Student,
     })
@@ -47,6 +48,7 @@ export function seedBaseData(testDb: ReturnType<typeof createTestDb>) {
     .insert(schema.users)
     .values({
       name: "Test Instructor",
+      username: "test.instructor",
       email: "instructor@example.com",
       role: schema.UserRole.Instructor,
     })

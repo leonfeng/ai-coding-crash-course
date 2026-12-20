@@ -52,6 +52,7 @@ function createRedeemer() {
     .insert(schema.users)
     .values({
       name: "Redeemer",
+      username: "redeemer",
       email: "redeemer@example.com",
       role: schema.UserRole.Student,
     })
@@ -209,6 +210,7 @@ describe("couponService", () => {
         .insert(schema.users)
         .values({
           name: "Another User",
+          username: "another.user",
           email: "another@example.com",
           role: schema.UserRole.Student,
         })
