@@ -332,132 +332,132 @@ describe("analyticsService", () => {
     });
   });
 
-    it("computes per-course rows with title, revenue, enrollment count, and completion rate", () => {
-      const category = createCategory();
-      const instructor = createUser({
-        name: "Instructor",
-        username: "instructor.percourse",
-        email: "instructor.percourse@example.com",
-        role: schema.UserRole.Instructor,
-      });
-
-      const courseA = createCourse(instructor.id, category.id, {
-        title: "Course A",
-      });
-      const courseB = createCourse(instructor.id, category.id, {
-        title: "Course B",
-      });
-
-      const student = createUser({ role: schema.UserRole.Student });
-
-      testDb
-        .insert(schema.purchases)
-        .values({ userId: student.id, courseId: courseA.id, amountPaid: 5000 })
-        .run();
-      testDb
-        .insert(schema.purchases)
-        .values({ userId: student.id, courseId: courseB.id, amountPaid: 2000 })
-        .run();
-
-      testDb
-        .insert(schema.enrollments)
-        .values({
-          userId: student.id,
-          courseId: courseA.id,
-          enrolledAt: daysAgo(5),
-          completedAt: daysAgo(2),
-        })
-        .run();
-      testDb
-        .insert(schema.enrollments)
-        .values({
-          userId: student.id,
-          courseId: courseB.id,
-          enrolledAt: daysAgo(5),
-        })
-        .run();
-
-      const analytics = getInstructorAnalytics(instructor.id, "all-time");
-
-      expect(analytics.courses).toHaveLength(2);
-
-      const byTitle = Object.fromEntries(
-        analytics.courses.map((c) => [c.title, c])
-      );
-      expect(byTitle["Course A"].revenue).toBe(5000);
-      expect(byTitle["Course A"].enrollments).toBe(1);
-      expect(byTitle["Course A"].completionRate).toBe(100);
-      expect(byTitle["Course B"].revenue).toBe(2000);
-      expect(byTitle["Course B"].enrollments).toBe(1);
-      expect(byTitle["Course B"].completionRate).toBe(0);
+  it("computes per-course rows with title, revenue, enrollment count, and completion rate", () => {
+    const category = createCategory();
+    const instructor = createUser({
+      name: "Instructor",
+      username: "instructor.percourse",
+      email: "instructor.percourse@example.com",
+      role: schema.UserRole.Instructor,
     });
 
-    it("filters per-course revenue by purchase date and enrollments by enrollment date", () => {
-      const category = createCategory();
-      const instructor = createUser({
-        name: "Instructor",
-        username: "instructor.percourse.range",
-        email: "instructor.percourse.range@example.com",
-        role: schema.UserRole.Instructor,
-      });
-
-      const course = createCourse(instructor.id, category.id, {
-        title: "Course",
-      });
-
-      const student = createUser({ role: schema.UserRole.Student });
-
-      // In range
-      testDb
-        .insert(schema.purchases)
-        .values({
-          userId: student.id,
-          courseId: course.id,
-          amountPaid: 5000,
-          createdAt: daysAgo(5),
-        })
-        .run();
-      testDb
-        .insert(schema.enrollments)
-        .values({
-          userId: student.id,
-          courseId: course.id,
-          enrolledAt: daysAgo(5),
-          completedAt: daysAgo(2),
-        })
-        .run();
-
-      // Out of range
-      testDb
-        .insert(schema.purchases)
-        .values({
-          userId: createUser({ role: schema.UserRole.Student }).id,
-          courseId: course.id,
-          amountPaid: 10000,
-          createdAt: daysAgo(50),
-        })
-        .run();
-      testDb
-        .insert(schema.enrollments)
-        .values({
-          userId: createUser({ role: schema.UserRole.Student }).id,
-          courseId: course.id,
-          enrolledAt: daysAgo(50),
-        })
-        .run();
-
-      const withinRange = getInstructorAnalytics(instructor.id, "7d");
-      expect(withinRange.courses).toHaveLength(1);
-      expect(withinRange.courses[0].revenue).toBe(5000);
-      expect(withinRange.courses[0].enrollments).toBe(1);
-      expect(withinRange.courses[0].completionRate).toBe(100);
-
-      const allTime = getInstructorAnalytics(instructor.id, "all-time");
-      expect(allTime.courses).toHaveLength(1);
-      expect(allTime.courses[0].revenue).toBe(15000);
-      expect(allTime.courses[0].enrollments).toBe(2);
-      expect(allTime.courses[0].completionRate).toBe(50);
+    const courseA = createCourse(instructor.id, category.id, {
+      title: "Course A",
     });
+    const courseB = createCourse(instructor.id, category.id, {
+      title: "Course B",
+    });
+
+    const student = createUser({ role: schema.UserRole.Student });
+
+    testDb
+      .insert(schema.purchases)
+      .values({ userId: student.id, courseId: courseA.id, amountPaid: 5000 })
+      .run();
+    testDb
+      .insert(schema.purchases)
+      .values({ userId: student.id, courseId: courseB.id, amountPaid: 2000 })
+      .run();
+
+    testDb
+      .insert(schema.enrollments)
+      .values({
+        userId: student.id,
+        courseId: courseA.id,
+        enrolledAt: daysAgo(5),
+        completedAt: daysAgo(2),
+      })
+      .run();
+    testDb
+      .insert(schema.enrollments)
+      .values({
+        userId: student.id,
+        courseId: courseB.id,
+        enrolledAt: daysAgo(5),
+      })
+      .run();
+
+    const analytics = getInstructorAnalytics(instructor.id, "all-time");
+
+    expect(analytics.courses).toHaveLength(2);
+
+    const byTitle = Object.fromEntries(
+      analytics.courses.map((c) => [c.title, c])
+    );
+    expect(byTitle["Course A"].revenue).toBe(5000);
+    expect(byTitle["Course A"].enrollments).toBe(1);
+    expect(byTitle["Course A"].completionRate).toBe(100);
+    expect(byTitle["Course B"].revenue).toBe(2000);
+    expect(byTitle["Course B"].enrollments).toBe(1);
+    expect(byTitle["Course B"].completionRate).toBe(0);
+  });
+
+  it("filters per-course revenue by purchase date and enrollments by enrollment date", () => {
+    const category = createCategory();
+    const instructor = createUser({
+      name: "Instructor",
+      username: "instructor.percourse.range",
+      email: "instructor.percourse.range@example.com",
+      role: schema.UserRole.Instructor,
+    });
+
+    const course = createCourse(instructor.id, category.id, {
+      title: "Course",
+    });
+
+    const student = createUser({ role: schema.UserRole.Student });
+
+    // In range
+    testDb
+      .insert(schema.purchases)
+      .values({
+        userId: student.id,
+        courseId: course.id,
+        amountPaid: 5000,
+        createdAt: daysAgo(5),
+      })
+      .run();
+    testDb
+      .insert(schema.enrollments)
+      .values({
+        userId: student.id,
+        courseId: course.id,
+        enrolledAt: daysAgo(5),
+        completedAt: daysAgo(2),
+      })
+      .run();
+
+    // Out of range
+    testDb
+      .insert(schema.purchases)
+      .values({
+        userId: createUser({ role: schema.UserRole.Student }).id,
+        courseId: course.id,
+        amountPaid: 10000,
+        createdAt: daysAgo(50),
+      })
+      .run();
+    testDb
+      .insert(schema.enrollments)
+      .values({
+        userId: createUser({ role: schema.UserRole.Student }).id,
+        courseId: course.id,
+        enrolledAt: daysAgo(50),
+      })
+      .run();
+
+    const withinRange = getInstructorAnalytics(instructor.id, "7d");
+    expect(withinRange.courses).toHaveLength(1);
+    expect(withinRange.courses[0].revenue).toBe(5000);
+    expect(withinRange.courses[0].enrollments).toBe(1);
+    expect(withinRange.courses[0].completionRate).toBe(100);
+
+    const allTime = getInstructorAnalytics(instructor.id, "all-time");
+    expect(allTime.courses).toHaveLength(1);
+    expect(allTime.courses[0].revenue).toBe(15000);
+    expect(allTime.courses[0].enrollments).toBe(2);
+    expect(allTime.courses[0].completionRate).toBe(50);
+  });
 
   describe("getGlobalAnalytics", () => {
     it("aggregates revenue, enrollments, and completion across all courses and instructors", () => {
@@ -612,6 +612,5 @@ describe("analyticsService", () => {
       expect(byTitle["Course A"].revenue).toBe(5000);
       expect(byTitle["Course B"].revenue).toBe(3000);
     });
-
   });
 });
