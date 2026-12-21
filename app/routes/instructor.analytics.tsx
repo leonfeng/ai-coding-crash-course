@@ -240,7 +240,7 @@ export default function InstructorAnalytics({
                     <tr key={course.id} className="border-b border-border">
                       <td className="px-4 py-3">
                         <Link
-                          to={`/courses/${course.slug}`}
+                          to={`/instructor/${course.id}/students`}
                           className="font-medium hover:text-primary"
                         >
                           {course.title}
