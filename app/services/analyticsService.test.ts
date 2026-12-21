@@ -10,10 +10,7 @@ vi.mock("~/db", () => ({
 
 let testDb: ReturnType<typeof createTestDb>;
 
-import {
-  getInstructorAnalytics,
-  getGlobalAnalytics,
-} from "./analyticsService";
+import { getInstructorAnalytics, getGlobalAnalytics } from "./analyticsService";
 
 let userCounter = 0;
 
@@ -33,7 +30,9 @@ function createUser(overrides: Partial<typeof schema.users.$inferInsert> = {}) {
 
 let categoryCounter = 0;
 
-function createCategory(overrides: Partial<typeof schema.categories.$inferInsert> = {}) {
+function createCategory(
+  overrides: Partial<typeof schema.categories.$inferInsert> = {}
+) {
   return testDb
     .insert(schema.categories)
     .values({
@@ -63,6 +62,12 @@ function createCourse(
     })
     .returning()
     .get();
+}
+
+function daysAgo(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d.toISOString();
 }
 
 describe("analyticsService", () => {
@@ -102,31 +107,47 @@ describe("analyticsService", () => {
         role: schema.UserRole.Instructor,
       });
 
-      const courseA = createCourse(instructorA.id, category.id, { title: "Course A" });
-      const courseB = createCourse(instructorB.id, category.id, { title: "Course B" });
+      const courseA = createCourse(instructorA.id, category.id, {
+        title: "Course A",
+      });
+      const courseB = createCourse(instructorB.id, category.id, {
+        title: "Course B",
+      });
 
       // Instructor A: one $50 purchase and one completed enrollment
-      testDb.insert(schema.purchases).values({
-        userId: createUser({ role: schema.UserRole.Student }).id,
-        courseId: courseA.id,
-        amountPaid: 5000,
-      }).run();
-      testDb.insert(schema.enrollments).values({
-        userId: createUser({ role: schema.UserRole.Student }).id,
-        courseId: courseA.id,
-        completedAt: new Date().toISOString(),
-      }).run();
+      testDb
+        .insert(schema.purchases)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: courseA.id,
+          amountPaid: 5000,
+        })
+        .run();
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: courseA.id,
+          completedAt: new Date().toISOString(),
+        })
+        .run();
 
       // Instructor B: one $100 purchase and one incomplete enrollment (should not count for A)
-      testDb.insert(schema.purchases).values({
-        userId: createUser({ role: schema.UserRole.Student }).id,
-        courseId: courseB.id,
-        amountPaid: 10000,
-      }).run();
-      testDb.insert(schema.enrollments).values({
-        userId: createUser({ role: schema.UserRole.Student }).id,
-        courseId: courseB.id,
-      }).run();
+      testDb
+        .insert(schema.purchases)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: courseB.id,
+          amountPaid: 10000,
+        })
+        .run();
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: courseB.id,
+        })
+        .run();
 
       const analytics = getInstructorAnalytics(instructorA.id);
 
@@ -139,6 +160,133 @@ describe("analyticsService", () => {
       expect(analytics.courses[0].revenue).toBe(5000);
       expect(analytics.courses[0].enrollments).toBe(1);
       expect(analytics.courses[0].completionRate).toBe(100);
+    });
+
+    it("filters enrollments and completion by enrollment date within the selected range", () => {
+      const category = createCategory();
+      const instructor = createUser({
+        name: "Instructor",
+        username: "instructor.range",
+        email: "instructor.range@example.com",
+        role: schema.UserRole.Instructor,
+      });
+      const course = createCourse(instructor.id, category.id, {
+        title: "Course",
+      });
+
+      const student = createUser({ role: schema.UserRole.Student });
+      // Enrolled within the last 7 days and completed
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: student.id,
+          courseId: course.id,
+          enrolledAt: daysAgo(5),
+          completedAt: daysAgo(2),
+        })
+        .run();
+      // Enrolled 50 days ago (outside the 7-day window) and completed
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: course.id,
+          enrolledAt: daysAgo(50),
+          completedAt: daysAgo(40),
+        })
+        .run();
+
+      const withinRange = getInstructorAnalytics(instructor.id, "7d");
+      expect(withinRange.enrollments).toBe(1);
+      expect(withinRange.completionRate).toBe(100);
+
+      const allTime = getInstructorAnalytics(instructor.id, "all-time");
+      expect(allTime.enrollments).toBe(2);
+      expect(allTime.completionRate).toBe(100);
+    });
+
+    it("scopes range-filtered metrics to the instructor's own courses", () => {
+      const category = createCategory();
+      const instructorA = createUser({
+        name: "Instructor A",
+        username: "instructor.a.range",
+        email: "instructor.a.range@example.com",
+        role: schema.UserRole.Instructor,
+      });
+      const instructorB = createUser({
+        name: "Instructor B",
+        username: "instructor.b.range",
+        email: "instructor.b.range@example.com",
+        role: schema.UserRole.Instructor,
+      });
+      const courseA = createCourse(instructorA.id, category.id, {
+        title: "Course A",
+      });
+      const courseB = createCourse(instructorB.id, category.id, {
+        title: "Course B",
+      });
+
+      const student = createUser({ role: schema.UserRole.Student });
+      // Instructor A: enrolled within the last 7 days, completed
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: student.id,
+          courseId: courseA.id,
+          enrolledAt: daysAgo(3),
+          completedAt: daysAgo(1),
+        })
+        .run();
+      // Instructor B: enrolled within the last 7 days, not completed (should not count for A)
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: courseB.id,
+          enrolledAt: daysAgo(3),
+        })
+        .run();
+
+      const analytics = getInstructorAnalytics(instructorA.id, "7d");
+      expect(analytics.enrollments).toBe(1);
+      expect(analytics.completionRate).toBe(100);
+      expect(analytics.courses).toHaveLength(1);
+      expect(analytics.courses[0].id).toBe(courseA.id);
+    });
+
+    it("returns a zero completion rate when enrollments are not completed", () => {
+      const category = createCategory();
+      const instructor = createUser({
+        name: "Instructor",
+        username: "instructor.zero",
+        email: "instructor.zero@example.com",
+        role: schema.UserRole.Instructor,
+      });
+      const course = createCourse(instructor.id, category.id, {
+        title: "Course",
+      });
+
+      const student = createUser({ role: schema.UserRole.Student });
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: student.id,
+          courseId: course.id,
+          enrolledAt: daysAgo(5),
+        })
+        .run();
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: course.id,
+          enrolledAt: daysAgo(5),
+        })
+        .run();
+
+      const analytics = getInstructorAnalytics(instructor.id, "all-time");
+      expect(analytics.enrollments).toBe(2);
+      expect(analytics.completionRate).toBe(0);
     });
   });
 
@@ -158,28 +306,44 @@ describe("analyticsService", () => {
         role: schema.UserRole.Instructor,
       });
 
-      const courseA = createCourse(instructorA.id, category.id, { title: "Course A" });
-      const courseB = createCourse(instructorB.id, category.id, { title: "Course B" });
+      const courseA = createCourse(instructorA.id, category.id, {
+        title: "Course A",
+      });
+      const courseB = createCourse(instructorB.id, category.id, {
+        title: "Course B",
+      });
 
-      testDb.insert(schema.purchases).values({
-        userId: createUser({ role: schema.UserRole.Student }).id,
-        courseId: courseA.id,
-        amountPaid: 5000,
-      }).run();
-      testDb.insert(schema.purchases).values({
-        userId: createUser({ role: schema.UserRole.Student }).id,
-        courseId: courseB.id,
-        amountPaid: 10000,
-      }).run();
-      testDb.insert(schema.enrollments).values({
-        userId: createUser({ role: schema.UserRole.Student }).id,
-        courseId: courseA.id,
-        completedAt: new Date().toISOString(),
-      }).run();
-      testDb.insert(schema.enrollments).values({
-        userId: createUser({ role: schema.UserRole.Student }).id,
-        courseId: courseB.id,
-      }).run();
+      testDb
+        .insert(schema.purchases)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: courseA.id,
+          amountPaid: 5000,
+        })
+        .run();
+      testDb
+        .insert(schema.purchases)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: courseB.id,
+          amountPaid: 10000,
+        })
+        .run();
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: courseA.id,
+          completedAt: new Date().toISOString(),
+        })
+        .run();
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: courseB.id,
+        })
+        .run();
 
       const analytics = getGlobalAnalytics();
 
@@ -187,6 +351,46 @@ describe("analyticsService", () => {
       expect(analytics.enrollments).toBe(2);
       expect(analytics.completionRate).toBe(50);
       expect(analytics.courses).toHaveLength(2);
+    });
+
+    it("filters enrollments and completion by enrollment date within the selected range", () => {
+      const category = createCategory();
+      const instructor = createUser({
+        name: "Instructor",
+        username: "instructor.global.range",
+        email: "instructor.global.range@example.com",
+        role: schema.UserRole.Instructor,
+      });
+      const course = createCourse(instructor.id, category.id, {
+        title: "Course",
+      });
+
+      const student = createUser({ role: schema.UserRole.Student });
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: student.id,
+          courseId: course.id,
+          enrolledAt: daysAgo(5),
+          completedAt: daysAgo(2),
+        })
+        .run();
+      testDb
+        .insert(schema.enrollments)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: course.id,
+          enrolledAt: daysAgo(50),
+        })
+        .run();
+
+      const withinRange = getGlobalAnalytics("7d");
+      expect(withinRange.enrollments).toBe(1);
+      expect(withinRange.completionRate).toBe(100);
+
+      const allTime = getGlobalAnalytics("all-time");
+      expect(allTime.enrollments).toBe(2);
+      expect(allTime.completionRate).toBe(50);
     });
 
     it("returns zero metrics when there are no courses", () => {

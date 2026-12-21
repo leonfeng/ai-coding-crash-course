@@ -4,13 +4,22 @@ import {
   getInstructorAnalytics,
   getGlobalAnalytics,
 } from "~/services/analyticsService";
+import type { TimeRange } from "~/services/analyticsService";
 import { getCurrentUserId } from "~/lib/session";
 import { getUserById } from "~/services/userService";
 import { UserRole } from "~/db/schema";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
-import { data, isRouteErrorResponse } from "react-router";
-import { DollarSign, Users, GraduationCap } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
+import { data, isRouteErrorResponse, useSearchParams } from "react-router";
+import { Clock, DollarSign, GraduationCap, Users } from "lucide-react";
 
 export function meta() {
   return [{ title: "Analytics — Cadence" }];
@@ -38,11 +47,14 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
 
   const isAdmin = currentUser.role === UserRole.Admin;
-  const analytics = isAdmin
-    ? getGlobalAnalytics()
-    : getInstructorAnalytics(currentUserId);
+  const url = new URL(request.url);
+  const timeRange = parseTimeRange(url.searchParams.get("timeRange"));
 
-  return { analytics, isAdmin };
+  const analytics = isAdmin
+    ? getGlobalAnalytics(timeRange)
+    : getInstructorAnalytics(currentUserId, timeRange);
+
+  return { analytics, isAdmin, timeRange };
 }
 
 function formatMoney(cents: number) {
@@ -95,10 +107,29 @@ function StatCard({
   );
 }
 
+const VALID_TIME_RANGES: TimeRange[] = ["all-time", "7d", "30d", "90d"];
+
+function parseTimeRange(value: string | null): TimeRange {
+  return value !== null && VALID_TIME_RANGES.includes(value as TimeRange)
+    ? (value as TimeRange)
+    : "all-time";
+}
+
+function timeRangeLabel(range: TimeRange): string {
+  const labels: Record<TimeRange, string> = {
+    "all-time": "All time",
+    "7d": "Last 7 days",
+    "30d": "Last 30 days",
+    "90d": "Last 90 days",
+  };
+  return labels[range];
+}
+
 export default function InstructorAnalytics({
   loaderData,
 }: Route.ComponentProps) {
-  const { analytics, isAdmin } = loaderData;
+  const { analytics, isAdmin, timeRange } = loaderData;
+  const [, setSearchParams] = useSearchParams();
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -123,6 +154,33 @@ export default function InstructorAnalytics({
             ? "Aggregate revenue, enrollments, and completion across all courses and instructors."
             : "Your courses' revenue, enrollments, and completion at a glance."}
         </p>
+      </div>
+
+      {/* Time range selector */}
+      <div className="mb-6 flex items-center gap-3">
+        <SelectLabel className="flex items-center gap-1.5">
+          <Clock className="size-4" />
+          Time range
+        </SelectLabel>
+        <Select
+          value={timeRange}
+          onValueChange={(value) => {
+            setSearchParams((prev) => {
+              prev.set("timeRange", value);
+              return prev;
+            });
+          }}
+        >
+          <SelectTrigger className="w-[150px]">
+            <SelectValue>{timeRangeLabel(timeRange)}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all-time">All time</SelectItem>
+            <SelectItem value="7d">Last 7 days</SelectItem>
+            <SelectItem value="30d">Last 30 days</SelectItem>
+            <SelectItem value="90d">Last 90 days</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Stat cards */}
