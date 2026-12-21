@@ -14,6 +14,7 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectGroup,
   SelectLabel,
   SelectTrigger,
   SelectValue,
@@ -158,10 +159,12 @@ export default function InstructorAnalytics({
 
       {/* Time range selector */}
       <div className="mb-6 flex items-center gap-3">
-        <SelectLabel className="flex items-center gap-1.5">
-          <Clock className="size-4" />
-          Time range
-        </SelectLabel>
+        <SelectGroup>
+          <SelectLabel className="flex items-center gap-1.5">
+            <Clock className="size-4" />
+            Time range
+          </SelectLabel>
+        </SelectGroup>
         <Select
           value={timeRange}
           onValueChange={(value) => {
