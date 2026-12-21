@@ -61,11 +61,19 @@ function analyticsForCourseIds(
       ? enrollmentFilter
       : and(enrollmentFilter, gte(enrollments.enrolledAt, startDate));
 
+  // Purchases (revenue) are scoped to the same selected time window,
+  // filtered by purchase date.
+  const purchaseWhere =
+    startDate === undefined
+      ? purchaseFilter
+      : and(purchaseFilter, gte(purchases.createdAt, startDate));
+
+
   // ─── Totals ───
   const revenueRow = db
     .select({ revenue: sql<number>`coalesce(sum(${purchases.amountPaid}), 0)` })
     .from(purchases)
-    .where(purchaseFilter)
+    .where(purchaseWhere)
     .get();
   const revenue = Number(revenueRow?.revenue ?? 0);
 
@@ -94,7 +102,7 @@ function analyticsForCourseIds(
       revenue: sql<number>`coalesce(sum(${purchases.amountPaid}), 0)`,
     })
     .from(purchases)
-    .where(purchaseFilter)
+    .where(purchaseWhere)
     .groupBy(purchases.courseId)
     .all();
   const revenueByCourse = new Map(
