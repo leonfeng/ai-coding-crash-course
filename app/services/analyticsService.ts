@@ -68,7 +68,6 @@ function analyticsForCourseIds(
       ? purchaseFilter
       : and(purchaseFilter, gte(purchases.createdAt, startDate));
 
-
   // ─── Totals ───
   const revenueRow = db
     .select({ revenue: sql<number>`coalesce(sum(${purchases.amountPaid}), 0)` })

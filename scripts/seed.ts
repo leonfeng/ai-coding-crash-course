@@ -1759,7 +1759,7 @@ You've completed the Building REST APIs course. You now have the skills to build
       courseId: course2.id,
       amountPaid: 5999 * 5,
       country: "US",
-      createdAt: daysAgo(30),
+      createdAt: daysAgo(25),
     })
     .returning()
     .all();
