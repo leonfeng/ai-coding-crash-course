@@ -205,6 +205,48 @@ describe("analyticsService", () => {
       expect(allTime.completionRate).toBe(100);
     });
 
+    it("filters revenue by purchase date within the selected range", () => {
+      const category = createCategory();
+      const instructor = createUser({
+        name: "Instructor",
+        username: "instructor.revenue.range",
+        email: "instructor.revenue.range@example.com",
+        role: schema.UserRole.Instructor,
+      });
+      const course = createCourse(instructor.id, category.id, {
+        title: "Course",
+      });
+
+      const student = createUser({ role: schema.UserRole.Student });
+
+      // Purchased within the last 7 days
+      testDb
+        .insert(schema.purchases)
+        .values({
+          userId: student.id,
+          courseId: course.id,
+          amountPaid: 5000,
+          createdAt: daysAgo(5),
+        })
+        .run();
+      // Purchased 50 days ago (outside the 7-day window)
+      testDb
+        .insert(schema.purchases)
+        .values({
+          userId: createUser({ role: schema.UserRole.Student }).id,
+          courseId: course.id,
+          amountPaid: 10000,
+          createdAt: daysAgo(50),
+        })
+        .run();
+
+      const withinRange = getInstructorAnalytics(instructor.id, "7d");
+      expect(withinRange.revenue).toBe(5000);
+
+      const allTime = getInstructorAnalytics(instructor.id, "all-time");
+      expect(allTime.revenue).toBe(15000);
+    });
+
     it("scopes range-filtered metrics to the instructor's own courses", () => {
       const category = createCategory();
       const instructorA = createUser({
